@@ -12,6 +12,23 @@ RSpec.describe "ダッシュボードの時間の見える化" do
     JS
   end
 
+  def expect_centered_label(selector, region)
+    label, = timeline_bounds(selector)
+    expect(label["height"]).to be > 0
+    expect((label["top"] + label["bottom"]) / 2.0).to be_within(0.5).of((region["top"] + region["bottom"]) / 2.0)
+  end
+
+  def expect_times_at_frame_edges(frame)
+    expect(page).to have_css(".timeline-time-start", visible: :visible)
+    expect(page).to have_css(".timeline-time-end", visible: :visible)
+    start_time, end_time = timeline_bounds(".timeline-time")
+    expect((start_time["top"] + start_time["bottom"]) / 2.0).to be_within(0.5).of(frame["top"])
+    expect((end_time["top"] + end_time["bottom"]) / 2.0).to be_within(0.5).of(frame["bottom"])
+    expect(start_time["bottom"]).to be <= end_time["top"]
+    clock, = timeline_bounds(".timeline-clock")
+    expect(clock["height"]).to eq(1)
+  end
+
   def log_in(user)
     visit new_session_path
     fill_in "ユーザー名", with: user.username
@@ -35,14 +52,16 @@ RSpec.describe "ダッシュボードの時間の見える化" do
     expect(second["bottom"]).to eq(frame["bottom"])
 
     expect(page).to have_no_css(".timeline-free", visible: :all)
-    expect(page).to have_css(".timeline-block .timeline-label", text: "朝食（19分）", visible: :visible)
-    expect(page).to have_css(".timeline-block .timeline-label", text: "歯磨き（1分）", visible: :hidden)
+    expect(page).to have_css(".timeline-block .timeline-label", text: /朝食\s+19分/, visible: :visible)
+    expect_centered_label(".timeline-block:nth-child(2) .timeline-label", second)
+    expect(page).to have_css(".timeline-block .timeline-label", text: /歯磨き\s+1分/, visible: :hidden)
 
     setting.update!(end_time: "08:00")
     visit dashboard_path
     expect(page).to have_css(".timeline-free .timeline-label", text: "自由時間（40分）", visible: :visible)
     free, = timeline_bounds(".timeline-free")
     expect(free["height"]).to eq(120)
+    expect_centered_label(".timeline-free .timeline-label", free)
 
     setting.update!(end_time: "07:21")
     visit dashboard_path
@@ -52,6 +71,7 @@ RSpec.describe "ダッシュボードの時間の見える化" do
     expect(page).to have_css(".timeline-free .timeline-label", text: "自由時間（1分）", visible: :hidden)
     expect(free["top"]).to eq(second["bottom"])
     expect(free["bottom"]).to eq(frame["bottom"])
+    expect_times_at_frame_edges(frame)
 
     setting.update!(end_time: "07:19")
     visit dashboard_path
@@ -64,6 +84,7 @@ RSpec.describe "ダッシュボードの時間の見える化" do
     expect(overflow["height"]).to eq(3)
     expect(overflow["top"]).to eq(frame["bottom"])
     expect(overflow["bottom"]).to eq(second["bottom"])
+    expect_times_at_frame_edges(frame)
 
     user.tasks.create!(name: "工作", planned_duration: 1440, position: 3)
     visit dashboard_path
@@ -89,15 +110,69 @@ RSpec.describe "ダッシュボードの時間の見える化" do
     setting = user.create_schedule_setting!(start_time: "07:00", end_time: "07:40")
     log_in(user)
 
-    expect(page).to have_css(".timeline-frame .timeline-empty", text: "やることを登録しよう")
+    expect(page).to have_css(".timeline-frame .timeline-empty", text: "やることを追加しよう")
     frame, = timeline_bounds(".timeline-frame")
     expect(frame["height"]).to eq(120)
+    expect_centered_label(".timeline-frame .timeline-empty", frame)
+    expect_times_at_frame_edges(frame)
 
     setting.update!(end_time: "07:01")
     visit dashboard_path
-    expect(page).to have_css(".timeline-frame .timeline-empty", text: "やることを登録しよう", visible: :hidden)
+    expect(page).to have_css(".timeline-frame .timeline-empty", text: "やることを追加しよう", visible: :hidden)
     frame, = timeline_bounds(".timeline-frame")
     expect(frame["height"]).to eq(3)
-    expect(page).to have_link("タスクを登録する", href: new_task_path)
+    expect(page).to have_no_css(".timeline-time", visible: :visible)
+    expect(page).to have_css(".timeline-clock", text: /開始 7:00.*終了 7:01/m)
+    clock, = timeline_bounds(".timeline-clock")
+    expect(clock["height"]).to be > 1
+    expect(page).to have_link("＋", href: new_task_path)
+  end
+
+  it "画面幅に合わせてカードを配置し、時間尺度と操作サイズを維持する" do
+    user = FactoryBot.create(:user)
+    user.create_schedule_setting!(start_time: "07:00", end_time: "07:20")
+    user.tasks.create!(name: "長い名前のやること" * 5, planned_duration: 10, position: 1)
+    user.tasks.create!(name: "朝食", planned_duration: 10, position: 2)
+    log_in(user)
+
+    window = page.current_window
+    original_size = window.size
+
+    begin
+      { 320 => false, 375 => true, 768 => true, 1280 => true }.each do |width, side_by_side|
+        window.resize_to(width, 900)
+        expect(page.evaluate_script("window.innerWidth")).to eq(width)
+        expect(page.evaluate_script(<<~JS, side_by_side)).to eq(true), "#{width}pxでカードの配置または操作サイズが崩れています"
+          (() => {
+            const [timeline, tasks] = document.querySelectorAll(".dashboard-card")
+            const left = timeline.getBoundingClientRect()
+            const right = tasks.getBoundingClientRect()
+            const correctOrder = arguments[0] ? left.right <= right.left : left.bottom <= right.top
+            const fits = document.documentElement.scrollWidth <= window.innerWidth
+            const buttonsFit = [...tasks.querySelectorAll(".ui-action, button")].every((button) => {
+              const { width, height, right: edge } = button.getBoundingClientRect()
+              return width >= 44 && height >= 44 && edge <= right.right
+            })
+            const colorsMatch = [...tasks.querySelectorAll(".dashboard-task")].every((task, index) =>
+              getComputedStyle(task).backgroundColor === getComputedStyle(timeline.querySelectorAll(".timeline-block")[index]).backgroundColor
+            )
+            return correctOrder && fits && buttonsFit && colorsMatch
+          })()
+        JS
+        frame, first, second = timeline_bounds
+        expect([ frame["height"], first["height"], second["height"] ]).to eq([ 60, 30, 30 ])
+        expect(first["top"]).to eq(frame["top"])
+        expect(second["top"]).to eq(first["bottom"])
+        expect(second["bottom"]).to eq(frame["bottom"])
+        expect_times_at_frame_edges(frame)
+        next unless width == 375
+
+        expect(page).to have_css(".timeline-task-duration", text: "10分", count: 2)
+        expect(page).to have_css(".timeline-task-name", visible: :hidden, count: 2)
+        expect_centered_label(".timeline-block:first-child .timeline-task-duration", first)
+      end
+    ensure
+      window.resize_to(*original_size)
+    end
   end
 end

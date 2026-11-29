@@ -28,7 +28,7 @@ RSpec.describe "ユーザー登録" do
 
     follow_redirect!
     expect(response).to have_http_status(:ok)
-    expect(response.body).to include("ダッシュボード")
+    expect(response.body).to include("朝のスケジュール")
 
     cookies["session_id"] = "#{cookies["session_id"]}tampered"
     get dashboard_path

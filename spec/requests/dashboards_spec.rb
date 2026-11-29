@@ -32,17 +32,21 @@ RSpec.describe "ダッシュボード" do
 
       get dashboard_path
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("ダッシュボード", "タスクはまだありません。", new_task_path)
+      expect(response.body).to include("朝のスケジュール", "やることを追加しよう", new_task_path)
       expect(response.body).to include("時間枠が未設定です", edit_schedule_setting_path)
       expect(response.body).not_to include("時間枠を変更する")
-      expect(displayed_minutes).to eq("予定合計時間" => "0分")
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css("#timeline-heading")&.text).to eq("タイムライン")
+      expect(page.at_css('a[aria-label="時間枠を設定する"]')&.text).to eq("設定")
+      expect(page.at_css('a[aria-label="やることを追加"]')&.text).to eq("＋")
+      expect(displayed_minutes).to eq("やることの合計時間" => "0分")
 
       expect do
         post tasks_path, params: { task: { name: "朝食", planned_duration: "10" } }
       end.to change { user.tasks.count }.by(1)
       expect(response).to redirect_to(dashboard_path)
       follow_redirect!
-      expect(displayed_minutes).to eq("予定合計時間" => "10分")
+      expect(displayed_minutes).to eq("やることの合計時間" => "10分")
       expect(Nokogiri::HTML(response.body).at_css(".timeline")).to be_nil
       expect(response.body).not_to include("timeline-status")
     end
@@ -53,7 +57,7 @@ RSpec.describe "ダッシュボード" do
       other_user = FactoryBot.create(:user)
       other_user.tasks.create!(name: "他人のタスク", planned_duration: 90, position: 1)
       other_user.create_schedule_setting!(start_time: "06:00", end_time: "09:00")
-      user.create_schedule_setting!(start_time: "07:00", end_time: "08:00")
+      user.create_schedule_setting!(start_time: "07:05", end_time: "08:05")
 
       get dashboard_path
 
@@ -63,34 +67,46 @@ RSpec.describe "ダッシュボード" do
       expect(response.body).to include(edit_task_path(first), edit_task_path(second))
       expect(response.body).to include("時間枠を変更する", edit_schedule_setting_path)
       expect(displayed_minutes).to eq(
-        "予定合計時間" => "15分", "利用可能時間" => "60分", "自由時間" => "45分", "超過時間" => "0分"
+        "やることの合計時間" => "15分", "使える時間" => "60分", "自由時間" => "45分", "足りない時間" => "0分"
       )
-      timeline = Nokogiri::HTML(response.body).at_css(".timeline")
+      page = Nokogiri::HTML(response.body)
+      timeline = page.at_css(".timeline")
+      expect(timeline.css(".timeline-time").map(&:text)).to eq([ "7:05", "8:05" ])
+      expect(page.css(".timeline-clock time").map { |time| [ time.text, time["datetime"] ] })
+        .to eq([ [ "7:05", "07:05" ], [ "8:05", "08:05" ] ])
       expect(timeline.at_css(".timeline-frame")["style"]).to eq("--minutes: 60")
       expect(timeline.css(".timeline-block").map { |block| block["style"] }).to eq([ "--minutes: 10", "--minutes: 5" ])
-      expect(timeline.css(".timeline-block").map { |block| block.text.strip }).to eq([ "朝食（10分）", "着替え（5分）" ])
+      expect(timeline.css(".timeline-task-name").map(&:text)).to eq([ "朝食", "着替え" ])
+      expect(timeline.css(".timeline-task-duration").map(&:text)).to eq([ "10分", "5分" ])
+      colors = timeline.css(".timeline-block").map { |block| block["class"].split.last }
+      expect(colors).to eq([ "task-color-#{first.id % 6}", "task-color-#{second.id % 6}" ])
+      cards = Nokogiri::HTML(response.body).css(".dashboard-task")
+      expect(cards.map { |card| card["class"].split.last }).to eq(colors)
 
       patch reorder_task_path(second), params: { direction: "up" }
       follow_redirect!
       blocks = Nokogiri::HTML(response.body).css(".timeline-block")
-      expect(blocks.map { |block| block.text.strip }).to eq([ "着替え（5分）", "朝食（10分）" ])
+      expect(blocks.css(".timeline-task-name").map(&:text)).to eq([ "着替え", "朝食" ])
+      expect(blocks.map { |block| block["class"].split.last }).to eq(colors.reverse)
+      cards = Nokogiri::HTML(response.body).css(".dashboard-task")
+      expect(cards.map { |card| card["class"].split.last }).to eq(colors.reverse)
     end
 
     it "時間枠とタスクの保存後に最新の時間を表示する" do
       post schedule_setting_path, params: { schedule_setting: { start_time: "07:00", end_time: "08:00" } }
       follow_redirect!
       expect(displayed_minutes).to eq(
-        "予定合計時間" => "0分", "利用可能時間" => "60分", "自由時間" => "未計画", "超過時間" => "0分"
+        "やることの合計時間" => "0分", "使える時間" => "60分", "自由時間" => "未計画", "足りない時間" => "0分"
       )
       page = Nokogiri::HTML(response.body)
       expect(page.at_css(".timeline-frame")["style"]).to eq("--minutes: 60")
       expect(page.css(".timeline-block")).to be_empty
       expect(page.css(".timeline-free, .timeline-overflow, .timeline-status")).to be_empty
-      expect(page.at_css(".timeline-frame .timeline-empty")&.text).to eq("やることを登録しよう")
+      expect(page.at_css(".timeline-frame .timeline-empty")&.text).to eq("やることを追加しよう")
 
       post tasks_path, params: { task: { name: "朝食", planned_duration: "45" } }
       follow_redirect!
-      expect(displayed_minutes).to include("予定合計時間" => "45分", "自由時間" => "15分")
+      expect(displayed_minutes).to include("やることの合計時間" => "45分", "自由時間" => "15分")
       page = Nokogiri::HTML(response.body)
       expect(page.at_css(".timeline-block")["style"]).to eq("--minutes: 45")
       expect(page.at_css(".timeline-free")["style"]).to eq("--minutes: 15")
@@ -100,29 +116,30 @@ RSpec.describe "ダッシュボード" do
       task = user.tasks.sole
       patch task_path(task), params: { task: { planned_duration: "61" } }
       follow_redirect!
-      expect(displayed_minutes).to include("予定合計時間" => "61分", "自由時間" => "0分", "超過時間" => "1分")
+      expect(displayed_minutes).to include("やることの合計時間" => "61分", "自由時間" => "0分", "足りない時間" => "1分")
       page = Nokogiri::HTML(response.body)
       expect(page.at_css(".timeline-block")["style"]).to eq("--minutes: 61")
       expect(page.at_css(".timeline-overflow")["style"]).to eq("--minutes: 1")
       expect(page.at_css(".timeline-scroll + .timeline-status-overflow")&.text).to eq("予定時間オーバー：1分")
       expect(page.at_css(".timeline-free")).to be_nil
 
-      patch schedule_setting_path, params: { schedule_setting: { start_time: "07:00", end_time: "08:01" } }
+      patch schedule_setting_path, params: { schedule_setting: { start_time: "17:00", end_time: "18:01" } }
       follow_redirect!
-      expect(displayed_minutes).to include("利用可能時間" => "61分", "自由時間" => "0分", "超過時間" => "0分")
+      expect(displayed_minutes).to include("使える時間" => "61分", "自由時間" => "0分", "足りない時間" => "0分")
       page = Nokogiri::HTML(response.body)
       expect(page.at_css(".timeline-frame")["style"]).to eq("--minutes: 61")
       expect(page.css(".timeline-free, .timeline-overflow")).to be_empty
       expect(page.at_css(".timeline-scroll + .timeline-status")&.text).to eq("自由時間：0分")
+      expect(page.css(".timeline-time").map(&:text)).to eq([ "17:00", "18:01" ])
 
       delete task_path(task)
       follow_redirect!
-      expect(displayed_minutes).to include("予定合計時間" => "0分", "自由時間" => "未計画", "超過時間" => "0分")
+      expect(displayed_minutes).to include("やることの合計時間" => "0分", "自由時間" => "未計画", "足りない時間" => "0分")
       page = Nokogiri::HTML(response.body)
       expect(page.css(".timeline-block")).to be_empty
       expect(page.at_css(".timeline-frame")["style"]).to eq("--minutes: 61")
       expect(page.css(".timeline-free, .timeline-overflow, .timeline-status")).to be_empty
-      expect(page.at_css(".timeline-frame .timeline-empty")&.text).to eq("やることを登録しよう")
+      expect(page.at_css(".timeline-frame .timeline-empty")&.text).to eq("やることを追加しよう")
     end
   end
 end
