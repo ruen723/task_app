@@ -11,10 +11,12 @@ RSpec.describe "ログインとログアウト" do
     get root_path
     expect(response).to have_http_status(:ok)
     expect(response.body).to include(new_session_path)
+    expect(response.body).not_to include("ログアウト")
 
     [ new_user_path, new_session_path, rails_health_check_path ].each do |path|
       get path
       expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("ログアウト")
     end
   end
 
@@ -27,7 +29,13 @@ RSpec.describe "ログインとログアウト" do
     expect(response).to redirect_to(dashboard_path)
 
     follow_redirect!
-    expect(response.body).to include("ダッシュボード", "ログアウト")
+    expect(response.body).to include("朝のスケジュール", "ログアウト")
+    page = Nokogiri::HTML(response.body)
+    forms = page.css("form").select { |form| form.at_css("button")&.text == "ログアウト" }
+    expect(forms.size).to eq(1)
+    expect(forms.first.ancestors("header.site-header")).not_to be_empty
+    expect(forms.first["action"]).to eq(session_path)
+    expect(forms.first.at_css('input[name="_method"]')&.[]("value")).to eq("delete")
   end
 
   {

@@ -1,6 +1,6 @@
 <% content_for :title, "時間枠設定" %>
 
-<h1>時間枠設定</h1>
+<h1>タイムライン設定</h1>
 
 <% if flash[:alert] %>
   <p role="alert"><%= flash[:alert] %></p>
@@ -31,4 +31,4 @@
   <%= form.submit "保存する" %>
 <% end %>
 
-<p><%= link_to "キャンセルしてダッシュボードへ戻る", dashboard_path %></p>
+<p><%= link_to "キャンセルして朝のスケジュールへ戻る", dashboard_path, class: "ui-action" %></p>

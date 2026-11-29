@@ -3,6 +3,20 @@ require "rails_helper"
 RSpec.describe "タスク管理" do
   let(:user) { FactoryBot.create(:user) }
 
+  def expect_duration_field_and_header
+    page = Nokogiri::HTML(response.body)
+    input = page.at_css('input[name="task[planned_duration]"]')
+    expect(input.attributes.transform_values(&:value)).to include(
+      "type" => "number", "min" => "1", "max" => "1440", "step" => "1", "inputmode" => "numeric"
+    )
+    expect(input.attribute("required")).to be_present
+    expect(page.at_css("label[for='#{input['id']}']")&.text).to eq("かかる時間")
+    expect(input["aria-describedby"]).to eq("task-duration-unit")
+    expect(input.next_element&.[]("id")).to eq("task-duration-unit")
+    expect(input.next_element&.text).to eq("分")
+    expect(page.at_css("header.site-header button")&.text).to eq("ログアウト")
+  end
+
   it "未認証では編集・更新・削除できない" do
     task = user.tasks.create!(name: "朝食", planned_duration: 10, position: 1)
 
@@ -36,7 +50,8 @@ RSpec.describe "タスク管理" do
     it "登録画面に入力項目を表示する" do
       get new_task_path
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("タスク名", "予定所要時間")
+      expect(response.body).to include("やること", "かかる時間")
+      expect_duration_field_and_header
     end
 
     it "境界値と同名タスクを受け付け、送信された所有者と順序を無視して末尾に追加する" do
@@ -66,7 +81,7 @@ RSpec.describe "タスク管理" do
         end.not_to change(Task, :count)
 
         expect(response).to have_http_status(:unprocessable_content)
-        expect(response.body).to include("入力内容を確認してください。", "予定所要時間")
+        expect(response.body).to include("入力内容を確認してください。", "かかる時間")
       end
     end
 
@@ -176,7 +191,7 @@ RSpec.describe "タスク管理" do
         end.not_to change { task_order }
         expect(response).to redirect_to(dashboard_path)
         follow_redirect!
-        expect(response.body).to include("タスクの順序を変更できませんでした。")
+        expect(response.body).to include("やることの順番を変更できませんでした。")
       end
 
       it "隣接タスクの保存に失敗した場合は退避した順位を元に戻す" do
@@ -187,7 +202,7 @@ RSpec.describe "タスク管理" do
         end.not_to change { task_order }
         expect(response).to redirect_to(dashboard_path)
         follow_redirect!
-        expect(response.body).to include("タスクの順序を変更できませんでした。")
+        expect(response.body).to include("やることの順番を変更できませんでした。")
       end
     end
   end
@@ -253,7 +268,8 @@ RSpec.describe "タスク管理" do
 
       get edit_task_path(task)
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("タスク編集", "朝食")
+      expect(response.body).to include("やることの変更", "朝食")
+      expect_duration_field_and_header
 
       patch task_path(task), params: {
         task: { name: "着替え", planned_duration: "20", user_id: other_user.id, position: 5 }
@@ -270,7 +286,7 @@ RSpec.describe "タスク管理" do
       patch task_path(task), params: { task: { name: "", planned_duration: "3.5" } }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.body).to include("タスク編集", "入力内容を確認してください。", "整数")
+      expect(response.body).to include("やることの変更", "入力内容を確認してください。", "整数")
       expect(task.reload).to have_attributes(name: "朝食", planned_duration: 10)
     end
 
@@ -305,7 +321,7 @@ RSpec.describe "タスク管理" do
       expect(response).to redirect_to(dashboard_path)
       expect(user.tasks.order(:position).pluck(:id, :position)).to eq([ [ first.id, 1 ], [ second.id, 2 ], [ third.id, 3 ] ])
       follow_redirect!
-      expect(response.body).to include("タスクを削除できませんでした。")
+      expect(response.body).to include("やることを削除できませんでした。")
     end
   end
 end

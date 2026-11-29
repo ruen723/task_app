@@ -51,7 +51,7 @@ class TasksController < ApplicationController
 
     redirect_to dashboard_path, status: :see_other
   rescue ActiveRecord::RecordNotDestroyed, ActiveRecord::RecordInvalid
-    redirect_to dashboard_path, status: :see_other, alert: "タスクを削除できませんでした。"
+    redirect_to dashboard_path, status: :see_other, alert: "やることを削除できませんでした。"
   end
 
   def reorder
@@ -76,10 +76,10 @@ class TasksController < ApplicationController
       true
     end
 
-    flash[:alert] = "タスクの順序を変更できませんでした。" unless reordered
+    flash[:alert] = "やることの順番を変更できませんでした。" unless reordered
     redirect_to dashboard_path, status: :see_other
   rescue ActiveRecord::RecordInvalid
-    redirect_to dashboard_path, status: :see_other, alert: "タスクの順序を変更できませんでした。"
+    redirect_to dashboard_path, status: :see_other, alert: "やることの順番を変更できませんでした。"
   end
 
   private
