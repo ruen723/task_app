@@ -15,10 +15,14 @@
     <%= form.text_field :name, required: true, maxlength: 50 %>
   </p>
 
-  <p>
-    <%= form.label :planned_duration %>（分）<br>
-    <%= form.number_field :planned_duration, required: true, min: 1, max: 1440, step: 1 %>
-  </p>
+  <div class="task-duration-field">
+    <%= form.label :planned_duration %>
+    <div class="task-duration-input">
+      <%= form.number_field :planned_duration, required: true, min: 1, max: 1440, step: 1,
+        inputmode: "numeric", aria: { describedby: "task-duration-unit" } %>
+      <span id="task-duration-unit">分</span>
+    </div>
+  </div>
 
   <%= form.submit submit_label %>
 <% end %>

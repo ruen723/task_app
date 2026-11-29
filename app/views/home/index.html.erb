@@ -8,7 +8,7 @@
   <div class="home-actions">
     <% if authenticated? %>
       <p>ログイン済み</p>
-      <%= link_to "ダッシュボード", dashboard_path %>
+      <%= link_to "朝のスケジュール", dashboard_path %>
     <% else %>
       <%= link_to "ユーザー登録", new_user_path %>
       <%= link_to "ログイン", new_session_path %>
