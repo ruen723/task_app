@@ -9,7 +9,10 @@ class UsersController < ApplicationController
   def create
     @user = User.new(user_params)
     session = User.transaction do
-      create_session_for(@user) if save_user
+      if save_user
+        @user.create_schedule_setting!(start_time: "07:00", end_time: "08:00")
+        create_session_for(@user)
+      end
     end
 
     if session
