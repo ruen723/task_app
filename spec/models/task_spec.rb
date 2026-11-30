@@ -60,6 +60,40 @@ RSpec.describe Task do
     end
   end
 
+  context "整数文字列の型変換" do
+    [
+      [ :planned_duration, ("0" * 16) + "1" ],
+      [ :planned_duration, ("0" * 15) + "12" ],
+      [ :position, ("0" * 16) + "1" ],
+      [ :position, ("0" * 15) + "12" ]
+    ].each do |attribute, input|
+      it "#{attribute} に #{input.inspect} を指定し、値が変わる場合は保存しない" do
+        task = FactoryBot.build(:task, attribute => input)
+
+        expect(task.save).to be false
+        expect(task.errors.of_kind?(attribute, :invalid)).to be true
+        expect(task).to be_new_record
+      end
+    end
+
+    it "かかる時間が別の有効な値に変わる更新を拒否し、保存済みの値を維持する" do
+      task = FactoryBot.create(:task, planned_duration: 10)
+
+      expect(task.update(planned_duration: ("0" * 15) + "12")).to be false
+      expect(task.errors.of_kind?(:planned_duration, :invalid)).to be true
+      expect(task.reload.planned_duration).to eq(10)
+    end
+
+    [ "12", "0012", "+0012" ].each do |input|
+      it "#{input.inspect} を両属性で受け付け、正確に保存する" do
+        task = FactoryBot.build(:task, planned_duration: input, position: input)
+
+        expect(task.save).to be true
+        expect(task.reload).to have_attributes(planned_duration: 12, position: 12)
+      end
+    end
+  end
+
   context "データベース制約" do
     let(:user) { FactoryBot.create(:user) }
     let(:task_attributes) { { user_id: user.id, name: "朝食", planned_duration: 10, position: 1 } }
