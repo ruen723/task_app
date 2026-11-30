@@ -27,6 +27,9 @@
     <header class="site-header">
       <div class="site-container">
         <%= link_to "時間管理アプリ", root_path %>
+        <% if authenticated? %>
+          <%= button_to "ログアウト", session_path, method: :delete, class: "ui-action" %>
+        <% end %>
       </div>
     </header>
 

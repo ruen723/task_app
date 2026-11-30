@@ -13,6 +13,7 @@ RSpec.describe "ユーザー登録" do
     get new_user_path
     expect(response).to have_http_status(:ok)
     expect(response.body).to include('autocomplete="new-password"')
+    expect(response.body).to include("実際の氏名、学校名、その他の個人情報は入力せず、検証用のデータをご使用ください。")
   end
 
   it "パスワードをハッシュ化し、登録後のリクエストで認証状態を復元する" do
@@ -28,7 +29,7 @@ RSpec.describe "ユーザー登録" do
 
     follow_redirect!
     expect(response).to have_http_status(:ok)
-    expect(response.body).to include("ダッシュボード")
+    expect(response.body).to include("朝のスケジュール")
 
     cookies["session_id"] = "#{cookies["session_id"]}tampered"
     get dashboard_path

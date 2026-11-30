@@ -12,13 +12,18 @@
 <%= form_with model: task do |form| %>
   <p>
     <%= form.label :name %><br>
-    <%= form.text_field :name, required: true, maxlength: 50 %>
+    <%= form.text_field :name, required: true, maxlength: 50, aria: { describedby: "task-name-guidance" } %><br>
+    <small id="task-name-guidance">やることの名前には、本当の名前や学校名など、個人情報を入れないでください。</small>
   </p>
 
-  <p>
-    <%= form.label :planned_duration %>（分）<br>
-    <%= form.number_field :planned_duration, required: true, min: 1, max: 1440, step: 1 %>
-  </p>
+  <div class="task-duration-field">
+    <%= form.label :planned_duration %>
+    <div class="task-duration-input">
+      <%= form.number_field :planned_duration, required: true, min: 1, max: 1440, step: 1,
+        inputmode: "numeric", aria: { describedby: "task-duration-unit" } %>
+      <span id="task-duration-unit">分</span>
+    </div>
+  </div>
 
   <%= form.submit submit_label %>
 <% end %>

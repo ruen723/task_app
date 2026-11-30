@@ -72,7 +72,7 @@ RSpec.describe "時間枠設定" do
       }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.body).to include("終了時刻", "開始時刻より後に設定してください")
+      expect(response.body).to include("終わる時間", "はじめる時間より後に設定してください")
       expect(setting.reload.start_time.strftime("%H:%M")).to eq("07:05")
       expect(setting.end_time.strftime("%H:%M")).to eq("08:10")
     end

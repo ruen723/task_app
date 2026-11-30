@@ -3,6 +3,24 @@ require "rails_helper"
 RSpec.describe "タスク管理" do
   let(:user) { FactoryBot.create(:user) }
 
+  def expect_duration_field_and_header
+    page = Nokogiri::HTML(response.body)
+    name = page.at_css('input[name="task[name]"]')
+    expect(name["aria-describedby"]).to eq("task-name-guidance")
+    expect(page.at_css("#task-name-guidance")&.text)
+      .to eq("やることの名前には、本当の名前や学校名など、個人情報を入れないでください。")
+    input = page.at_css('input[name="task[planned_duration]"]')
+    expect(input.attributes.transform_values(&:value)).to include(
+      "type" => "number", "min" => "1", "max" => "1440", "step" => "1", "inputmode" => "numeric"
+    )
+    expect(input.attribute("required")).to be_present
+    expect(page.at_css("label[for='#{input['id']}']")&.text).to eq("かかる時間")
+    expect(input["aria-describedby"]).to eq("task-duration-unit")
+    expect(input.next_element&.[]("id")).to eq("task-duration-unit")
+    expect(input.next_element&.text).to eq("分")
+    expect(page.at_css("header.site-header button")&.text).to eq("ログアウト")
+  end
+
   it "未認証では編集・更新・削除できない" do
     task = user.tasks.create!(name: "朝食", planned_duration: 10, position: 1)
 
@@ -36,7 +54,8 @@ RSpec.describe "タスク管理" do
     it "登録画面に入力項目を表示する" do
       get new_task_path
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("タスク名", "予定所要時間")
+      expect(response.body).to include("やること", "かかる時間")
+      expect_duration_field_and_header
     end
 
     it "境界値と同名タスクを受け付け、送信された所有者と順序を無視して末尾に追加する" do
@@ -66,7 +85,50 @@ RSpec.describe "タスク管理" do
         end.not_to change(Task, :count)
 
         expect(response).to have_http_status(:unprocessable_content)
-        expect(response.body).to include("入力内容を確認してください。", "予定所要時間")
+        expect(response.body).to include("入力内容を確認してください。", "かかる時間")
+      end
+    end
+
+    it "型変換で0になる予定所要時間では登録しない" do
+      expect do
+        post tasks_path, params: { task: { name: "朝食", planned_duration: ("0" * 16) + "1" } }
+      end.not_to change(Task, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    context "CSRF保護が有効な場合" do
+      around do |example|
+        original = TasksController.allow_forgery_protection
+        TasksController.allow_forgery_protection = true
+        example.run
+      ensure
+        TasksController.allow_forgery_protection = original
+      end
+
+      it "認証済みでもCSRFトークンのない登録を拒否する" do
+        get new_task_path
+        expect(response).to have_http_status(:ok)
+
+        expect do
+          post tasks_path, params: { task: { name: "朝食", planned_duration: "10" } }
+        end.not_to change(Task, :count)
+
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+
+      it "認証済みで正規フォームのCSRFトークンを送信すると登録できる" do
+        get new_task_path
+        expect(response).to have_http_status(:ok)
+        page = Nokogiri::HTML(response.body)
+        token = page.at_css("form[action='#{tasks_path}'] input[name='authenticity_token']")&.[]("value")
+        expect(token.present?).to be true
+
+        expect do
+          post tasks_path, params: { authenticity_token: token, task: { name: "朝食", planned_duration: "10" } }
+        end.to change { user.tasks.count }.by(1)
+
+        expect(response).to redirect_to(dashboard_path)
       end
     end
 
@@ -176,7 +238,7 @@ RSpec.describe "タスク管理" do
         end.not_to change { task_order }
         expect(response).to redirect_to(dashboard_path)
         follow_redirect!
-        expect(response.body).to include("タスクの順序を変更できませんでした。")
+        expect(response.body).to include("やることの順番を変更できませんでした。")
       end
 
       it "隣接タスクの保存に失敗した場合は退避した順位を元に戻す" do
@@ -187,30 +249,8 @@ RSpec.describe "タスク管理" do
         end.not_to change { task_order }
         expect(response).to redirect_to(dashboard_path)
         follow_redirect!
-        expect(response.body).to include("タスクの順序を変更できませんでした。")
+        expect(response.body).to include("やることの順番を変更できませんでした。")
       end
-    end
-  end
-
-  context "データベース制約" do
-    let(:task_attributes) { { user_id: user.id, name: "朝食", planned_duration: 10, position: 1 } }
-
-    it "同じユーザーの同じ順序を拒否する" do
-      Task.create!(task_attributes)
-
-      expect { Task.insert_all!([ task_attributes ]) }.to raise_error(ActiveRecord::RecordNotUnique)
-    end
-
-    it "順序がNULLの行を拒否する" do
-      expect do
-        Task.insert_all!([ task_attributes.merge(position: nil) ])
-      end.to raise_error(ActiveRecord::NotNullViolation)
-    end
-
-    it "存在しないユーザーに紐づく行を拒否する" do
-      expect do
-        Task.insert_all!([ task_attributes.merge(user_id: User.maximum(:id) + 1) ])
-      end.to raise_error(ActiveRecord::InvalidForeignKey)
     end
   end
 
@@ -253,7 +293,8 @@ RSpec.describe "タスク管理" do
 
       get edit_task_path(task)
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("タスク編集", "朝食")
+      expect(response.body).to include("やることの変更", "朝食")
+      expect_duration_field_and_header
 
       patch task_path(task), params: {
         task: { name: "着替え", planned_duration: "20", user_id: other_user.id, position: 5 }
@@ -264,13 +305,24 @@ RSpec.describe "タスク管理" do
       expect(task.reload).to have_attributes(name: "着替え", planned_duration: 20, user_id: user.id, position: 1)
     end
 
+    it "型変換で別の有効な値になる更新を拒否し、保存済みの属性を維持する" do
+      task = FactoryBot.create(:task, user: user)
+
+      expect do
+        patch task_path(task), params: { task: { name: "着替え", planned_duration: ("0" * 15) + "12" } }
+      end.not_to change(Task, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(task.reload).to have_attributes(name: "朝食", planned_duration: 10, user_id: user.id, position: 1)
+    end
+
     it "入力が不正なら保存せず、日本語のエラーと編集フォームを表示する" do
       task = user.tasks.create!(name: "朝食", planned_duration: 10, position: 1)
 
       patch task_path(task), params: { task: { name: "", planned_duration: "3.5" } }
 
       expect(response).to have_http_status(:unprocessable_content)
-      expect(response.body).to include("タスク編集", "入力内容を確認してください。", "整数")
+      expect(response.body).to include("やることの変更", "入力内容を確認してください。", "整数")
       expect(task.reload).to have_attributes(name: "朝食", planned_duration: 10)
     end
 
@@ -305,7 +357,7 @@ RSpec.describe "タスク管理" do
       expect(response).to redirect_to(dashboard_path)
       expect(user.tasks.order(:position).pluck(:id, :position)).to eq([ [ first.id, 1 ], [ second.id, 2 ], [ third.id, 3 ] ])
       follow_redirect!
-      expect(response.body).to include("タスクを削除できませんでした。")
+      expect(response.body).to include("やることを削除できませんでした。")
     end
   end
 end

@@ -11,20 +11,20 @@ RSpec.describe "タスクの編集と削除" do
     click_button "ログイン"
     expect(page).to have_current_path(dashboard_path)
 
-    click_link "編集"
-    fill_in "タスク名", with: "着替え"
-    fill_in "予定所要時間", with: 15
+    within(".dashboard-tasks") { click_link "変更" }
+    fill_in "やること", with: "着替え"
+    fill_in "かかる時間", with: 15
     click_button "更新する"
     expect(page).to have_text("着替え（15分）")
 
-    click_link "編集"
-    dismiss_confirm("このタスクを削除しますか？") { click_link "削除" }
+    within(".dashboard-tasks") { click_link "変更" }
+    dismiss_confirm("このやることを削除しますか？") { click_link "削除" }
     expect(page).to have_current_path(edit_task_path(task))
     expect(task.reload).to have_attributes(name: "着替え", planned_duration: 15)
 
-    accept_confirm("このタスクを削除しますか？") { click_link "削除" }
+    accept_confirm("このやることを削除しますか？") { click_link "削除" }
     expect(page).to have_current_path(dashboard_path)
-    expect(page).to have_text("タスクはまだありません。")
+    expect(page).to have_text("やることを追加しよう")
   end
 
   it "各フォームをキャンセルすると変更を保存せずダッシュボードへ戻る" do
@@ -35,21 +35,21 @@ RSpec.describe "タスクの編集と削除" do
     click_button "ログイン"
     expect(page).to have_current_path(dashboard_path)
 
-    click_link "タスクを登録する"
-    fill_in "タスク名", with: "着替え"
-    click_link "キャンセルしてダッシュボードへ戻る"
+    click_link "＋", href: new_task_path
+    fill_in "やること", with: "着替え"
+    click_link "キャンセルして朝のスケジュールへ戻る"
     expect(page).to have_current_path(dashboard_path)
     expect(user.tasks.count).to eq(1)
 
-    click_link "編集"
-    fill_in "タスク名", with: "歯磨き"
-    click_link "キャンセルしてダッシュボードへ戻る"
+    within(".dashboard-tasks") { click_link "変更" }
+    fill_in "やること", with: "歯磨き"
+    click_link "キャンセルして朝のスケジュールへ戻る"
     expect(page).to have_current_path(dashboard_path)
     expect(task.reload.name).to eq("朝食")
 
-    click_link "時間枠を設定する"
+    click_link "設定", href: edit_schedule_setting_path
     expect(page).to have_current_path(edit_schedule_setting_path)
-    click_link "キャンセルしてダッシュボードへ戻る"
+    click_link "キャンセルして朝のスケジュールへ戻る"
     expect(page).to have_current_path(dashboard_path)
     expect(user.reload.schedule_setting).to be_nil
   end
@@ -63,20 +63,20 @@ RSpec.describe "タスクの編集と削除" do
     click_button "ログイン"
     expect(page).to have_current_path(dashboard_path)
 
-    within("li", text: "朝食") do
+    within(".dashboard-task", text: "朝食") do
       expect(page).to have_button("上へ", disabled: true)
       click_button "下へ"
     end
-    expect(page).to have_selector("ol li:first-child", text: "着替え")
+    expect(page).to have_selector(".dashboard-tasks li:first-child", text: "着替え")
     refresh
-    expect(page).to have_selector("ol li:first-child", text: "着替え")
-    within("li", text: "朝食") do
+    expect(page).to have_selector(".dashboard-tasks li:first-child", text: "着替え")
+    within(".dashboard-task", text: "朝食") do
       expect(page).to have_button("下へ", disabled: true)
       click_button "上へ"
     end
-    expect(page).to have_selector("ol li:first-child", text: "朝食")
+    expect(page).to have_selector(".dashboard-tasks li:first-child", text: "朝食")
     refresh
-    expect(page).to have_selector("ol li:first-child", text: "朝食")
+    expect(page).to have_selector(".dashboard-tasks li:first-child", text: "朝食")
   end
 
   it "JavaScriptを実行しないブラウザでは、削除リンクを開いても削除されない" do
@@ -89,7 +89,7 @@ RSpec.describe "タスクの編集と削除" do
     click_button "ログイン"
     expect(page).to have_current_path(dashboard_path)
 
-    click_link "編集"
+    within(".dashboard-tasks") { click_link "変更" }
     expect { click_link "削除" }.not_to change(Task, :count)
     expect(page).to have_current_path(task_path(task))
     expect(task.reload.name).to eq("朝食")
@@ -121,13 +121,13 @@ RSpec.describe "タスクの編集と削除" do
     fill_in "パスワード", with: password
     click_button "ログイン"
     expect(page).to have_current_path(dashboard_path)
-    click_link "タスクを登録する"
-    fill_in "タスク名", with: " "
-    fill_in "予定所要時間", with: 10
+    click_link "＋", href: new_task_path
+    fill_in "やること", with: " "
+    fill_in "かかる時間", with: 10
     click_button "登録する"
     expect(page).to have_text("入力内容を確認してください。")
 
-    fill_in "タスク名", with: "朝食"
+    fill_in "やること", with: "朝食"
     click_button "登録する"
     expect(page).to have_text("朝食（10分）")
   end
