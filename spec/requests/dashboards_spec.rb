@@ -92,6 +92,22 @@ RSpec.describe "ダッシュボード" do
       expect(cards.map { |card| card["class"].split.last }).to eq(colors.reverse)
     end
 
+    it "HTMLに見えるタスク名を一覧とタイムラインでテキストとして表示する" do
+      name = "<em>朝食</em>"
+      FactoryBot.create(:task, user: user, name: name)
+      FactoryBot.create(:schedule_setting, user: user)
+
+      get dashboard_path
+
+      expect(response).to have_http_status(:ok)
+      page = Nokogiri::HTML(response.body)
+      task = page.at_css(".dashboard-task p")
+      timeline_name = page.at_css(".timeline-task-name")
+      expect(task&.text).to eq("#{name}（10分）")
+      expect(timeline_name&.text).to eq(name)
+      expect(page.css(".dashboard-task em, .timeline-task-name em")).to be_empty
+    end
+
     it "時間枠とタスクの保存後に最新の時間を表示する" do
       post schedule_setting_path, params: { schedule_setting: { start_time: "07:00", end_time: "08:00" } }
       follow_redirect!

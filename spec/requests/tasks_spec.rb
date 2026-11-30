@@ -85,6 +85,49 @@ RSpec.describe "タスク管理" do
       end
     end
 
+    it "型変換で0になる予定所要時間では登録しない" do
+      expect do
+        post tasks_path, params: { task: { name: "朝食", planned_duration: ("0" * 16) + "1" } }
+      end.not_to change(Task, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    context "CSRF保護が有効な場合" do
+      around do |example|
+        original = TasksController.allow_forgery_protection
+        TasksController.allow_forgery_protection = true
+        example.run
+      ensure
+        TasksController.allow_forgery_protection = original
+      end
+
+      it "認証済みでもCSRFトークンのない登録を拒否する" do
+        get new_task_path
+        expect(response).to have_http_status(:ok)
+
+        expect do
+          post tasks_path, params: { task: { name: "朝食", planned_duration: "10" } }
+        end.not_to change(Task, :count)
+
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+
+      it "認証済みで正規フォームのCSRFトークンを送信すると登録できる" do
+        get new_task_path
+        expect(response).to have_http_status(:ok)
+        page = Nokogiri::HTML(response.body)
+        token = page.at_css("form[action='#{tasks_path}'] input[name='authenticity_token']")&.[]("value")
+        expect(token.present?).to be true
+
+        expect do
+          post tasks_path, params: { authenticity_token: token, task: { name: "朝食", planned_duration: "10" } }
+        end.to change { user.tasks.count }.by(1)
+
+        expect(response).to redirect_to(dashboard_path)
+      end
+    end
+
     it "タスク名が51文字の場合に登録せず、フォームを再表示する" do
       expect do
         post tasks_path, params: { task: { name: "朝" * 51, planned_duration: "10" } }
@@ -256,6 +299,17 @@ RSpec.describe "タスク管理" do
       expect(response).to have_http_status(:see_other)
       expect(response).to redirect_to(dashboard_path)
       expect(task.reload).to have_attributes(name: "着替え", planned_duration: 20, user_id: user.id, position: 1)
+    end
+
+    it "型変換で別の有効な値になる更新を拒否し、保存済みの属性を維持する" do
+      task = FactoryBot.create(:task, user: user)
+
+      expect do
+        patch task_path(task), params: { task: { name: "着替え", planned_duration: ("0" * 15) + "12" } }
+      end.not_to change(Task, :count)
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(task.reload).to have_attributes(name: "朝食", planned_duration: 10, user_id: user.id, position: 1)
     end
 
     it "入力が不正なら保存せず、日本語のエラーと編集フォームを表示する" do
