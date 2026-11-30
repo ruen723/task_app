@@ -79,6 +79,50 @@ RSpec.describe "ログインとログアウト" do
     expect(cookies["session_id"]).to eq(original_cookie)
   end
 
+  it "有効なDBセッションがあっても、改変した署名付きCookieを拒否する" do
+    post session_path, params: credentials
+    expect(response).to redirect_to(dashboard_path)
+    session = user.sessions.sole
+    original_cookie = cookies["session_id"]
+    expect(original_cookie.present?).to be true
+
+    get dashboard_path
+    expect(response).to have_http_status(:ok)
+
+    modified_cookie = original_cookie.sub(/\A./) { |character| character == "A" ? "B" : "A" }
+    expect(modified_cookie != original_cookie).to be true
+    cookies["session_id"] = modified_cookie
+    get dashboard_path
+
+    expect(request.cookies["session_id"] == modified_cookie).to be true
+    expect(response).to redirect_to(new_session_path)
+    expect(Session.exists?(session.id)).to be true
+  end
+
+  context "ログイン時のRailsセッション" do
+    around do |example|
+      original = SessionsController.allow_forgery_protection
+      SessionsController.allow_forgery_protection = true
+      example.run
+    ensure
+      SessionsController.allow_forgery_protection = original
+    end
+
+    it "ログイン成功時に認証前のCSRF状態を破棄する" do
+      get new_session_path
+      expect(response).to have_http_status(:ok)
+      page = Nokogiri::HTML(response.body)
+      token = page.at_css("form[action='#{session_path}'] input[name='authenticity_token']")&.[]("value")
+      expect(token.present?).to be true
+      expect(request.session[:_csrf_token].present?).to be true
+
+      post session_path, params: credentials.merge(authenticity_token: token)
+
+      expect(response).to redirect_to(dashboard_path)
+      expect(request.session[:_csrf_token].nil?).to be true
+    end
+  end
+
   it "ログアウトで現在のセッションだけを削除し、旧Cookieの再利用を拒否する" do
     other_session = user.sessions.create!
     post session_path, params: credentials
