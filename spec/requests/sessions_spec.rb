@@ -150,6 +150,47 @@ RSpec.describe "ログインとログアウト" do
     expect(response).to redirect_to(new_session_path)
   end
 
+  it "有効化した本番では正規化した公開IPを使い、不正な値を同じ枠にまとめる" do
+    allow(Rails.env).to receive(:production?).and_return(true)
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("RATE_LIMIT_USE_RAILWAY_CLIENT_IP").and_return("1")
+    seen_keys = []
+    allow(Rails.cache).to receive(:increment) do |key, _amount, **_options|
+      seen_keys << key
+      1
+    end
+
+    valid = [ "192.0.2.10", "::ffff:192.0.2.10", "2001:0DB8:0:0:0:0:0:1", "2001:db8::1" ]
+    invalid = [ nil, "", "unknown", "192.0.2.10, 192.0.2.11", "192.0.2.10/24", "192.0.2.10:443", "fe80::1%eth0" ]
+    (valid + invalid).each do |address|
+      headers = address.nil? ? {} : { "X-Real-IP" => address }
+      post session_path, params: credentials.merge(password: "wrong-password"), headers: headers
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    expect(seen_keys).to eq(
+      [ "rate-limit:sessions:192.0.2.10" ] * 2 +
+      [ "rate-limit:sessions:2001:db8::1" ] * 2 +
+      [ "rate-limit:sessions:invalid-railway-client-ip" ] * invalid.size
+    )
+  end
+
+  it "本番以外または変数が未設定・無効の場合はRailsのIP判定を使う" do
+    allow(ENV).to receive(:[]).and_call_original
+    allow(Rails.cache).to receive(:increment).and_return(1)
+
+    [ [ true, nil ], [ true, "0" ], [ false, "1" ] ].each do |production, setting|
+      allow(Rails.env).to receive(:production?).and_return(production)
+      allow(ENV).to receive(:[]).with("RATE_LIMIT_USE_RAILWAY_CLIENT_IP").and_return(setting)
+      post session_path, params: credentials.merge(password: "wrong-password"),
+        headers: { "X-Real-IP" => "192.0.2.11" }, env: { "REMOTE_ADDR" => "192.0.2.10" }
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    expect(Rails.cache).to have_received(:increment)
+      .with("rate-limit:sessions:192.0.2.10", 1, expires_in: 3.minutes).exactly(3).times
+  end
+
   it "3分間の11回目の試行を送信元IPごとに制限する" do
     cache = ActiveSupport::Cache::MemoryStore.new
     allow(Rails.cache).to receive(:increment) do |key, amount, **options|
