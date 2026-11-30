@@ -76,6 +76,18 @@ RSpec.describe "ユーザー登録" do
     expect(cookies["session_id"]).to be_nil
   end
 
+  it "有効化した本番では公開IPを登録専用のカウンターに使う" do
+    allow(Rails.env).to receive(:production?).and_return(true)
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with("RATE_LIMIT_USE_RAILWAY_CLIENT_IP").and_return("1")
+    allow(Rails.cache).to receive(:increment).and_return(1)
+
+    post users_path, params: { user: attributes.merge(username: "!") }, headers: { "X-Real-IP" => "192.0.2.10" }
+
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(Rails.cache).to have_received(:increment).with("rate-limit:users:192.0.2.10", 1, expires_in: 3.minutes).once
+  end
+
   it "短時間に同じ送信元から登録が繰り返された場合はHTTP 429を返す" do
     cache = ActiveSupport::Cache::MemoryStore.new
     allow(Rails.cache).to receive(:increment) do |key, amount, **options|
