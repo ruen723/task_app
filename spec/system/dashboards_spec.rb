@@ -175,4 +175,62 @@ RSpec.describe "ダッシュボードの時間の見える化" do
       window.resize_to(*original_size)
     end
   end
+
+  it "時間枠を保存・変更すると自由時間と超過時間の表示が切り替わる" do
+    user = FactoryBot.create(:user)
+    FactoryBot.create(:task, user: user, planned_duration: 20)
+    log_in(user)
+
+    expect(page).to have_no_css(".timeline-frame")
+    click_link "設定", href: edit_schedule_setting_path
+    # 12時間表示では時・分の入力後に残る午前／午後欄をキー操作で補う。
+    start_time = fill_in "はじめる時間", with: "07:00"
+    start_time.send_keys("a") if start_time.value.to_s.empty?
+    end_time = fill_in "終わる時間", with: "07:30"
+    end_time.send_keys("a") if end_time.value.to_s.empty?
+    expect(page).to have_field("はじめる時間", with: "07:00")
+    expect(page).to have_field("終わる時間", with: "07:30")
+    click_button "保存する"
+
+    expect(page).to have_current_path(dashboard_path)
+    expect(page).to have_css('.timeline-frame[style="--minutes: 30"]')
+    expect(page).to have_css(".timeline-time-start", text: "7:00")
+    expect(page).to have_css(".timeline-time-end", text: "7:30")
+    expect(page).to have_css(".timeline-status", text: "自由時間：10分")
+
+    within(".timeline-section") do
+      click_link "変更", href: edit_schedule_setting_path
+    end
+    end_time = fill_in "終わる時間", with: "07:15"
+    end_time.send_keys("a") if end_time.value.to_s.empty?
+    expect(page).to have_field("はじめる時間", with: "07:00")
+    expect(page).to have_field("終わる時間", with: "07:15")
+    click_button "保存する"
+
+    expect(page).to have_current_path(dashboard_path)
+    expect(page).to have_css('.timeline-frame[style="--minutes: 15"]')
+    expect(page).to have_css(".timeline-time-start", text: "7:00")
+    expect(page).to have_css(".timeline-time-end", text: "7:15")
+    expect(page).to have_css(".timeline-status-overflow", text: "予定時間オーバー：5分")
+    expect(page).to have_no_text("自由時間：10分")
+  end
+
+  it "ログアウトして再ログインしても保存済みのタスクと時間枠を表示する" do
+    user = FactoryBot.create(:user)
+    FactoryBot.create(:task, user: user, name: "朝食", planned_duration: 10)
+    FactoryBot.create(:schedule_setting, user: user, start_time: "07:00", end_time: "07:30")
+    log_in(user)
+
+    expect(page).to have_css(".dashboard-task", text: "朝食（10分）")
+    expect(page).to have_css(".timeline-time-start", text: "7:00")
+    expect(page).to have_css(".timeline-time-end", text: "7:30")
+
+    click_button "ログアウト"
+    expect(page).to have_current_path(new_session_path)
+    log_in(user)
+
+    expect(page).to have_css(".dashboard-task", text: "朝食（10分）")
+    expect(page).to have_css(".timeline-time-start", text: "7:00")
+    expect(page).to have_css(".timeline-time-end", text: "7:30")
+  end
 end
