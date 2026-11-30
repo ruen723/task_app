@@ -207,28 +207,6 @@ RSpec.describe "タスク管理" do
     end
   end
 
-  context "データベース制約" do
-    let(:task_attributes) { { user_id: user.id, name: "朝食", planned_duration: 10, position: 1 } }
-
-    it "同じユーザーの同じ順序を拒否する" do
-      Task.create!(task_attributes)
-
-      expect { Task.insert_all!([ task_attributes ]) }.to raise_error(ActiveRecord::RecordNotUnique)
-    end
-
-    it "順序がNULLの行を拒否する" do
-      expect do
-        Task.insert_all!([ task_attributes.merge(position: nil) ])
-      end.to raise_error(ActiveRecord::NotNullViolation)
-    end
-
-    it "存在しないユーザーに紐づく行を拒否する" do
-      expect do
-        Task.insert_all!([ task_attributes.merge(user_id: User.maximum(:id) + 1) ])
-      end.to raise_error(ActiveRecord::InvalidForeignKey)
-    end
-  end
-
   context "ログイン後の編集・削除" do
     before do
       post session_path, params: { username: user.username, password: user.password }

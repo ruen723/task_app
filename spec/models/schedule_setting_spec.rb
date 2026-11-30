@@ -38,8 +38,10 @@ RSpec.describe ScheduleSetting do
   end
 
   it "分単位の時刻を保存・再取得・再検証し、片方の時刻も更新できる" do
-    setting.save!
+    setting = FactoryBot.create(:schedule_setting, user: user, start_time: "07:05", end_time: "08:10")
     setting.reload
+    expect(setting.user).to eq(user)
+    expect(user.reload.schedule_setting).to eq(setting)
     expect(setting).to be_valid
     expect(setting.start_time.strftime("%H:%M:%S")).to eq("07:05:00")
     expect(setting.end_time.strftime("%H:%M:%S")).to eq("08:10:00")
@@ -53,6 +55,13 @@ RSpec.describe ScheduleSetting do
   it "同じ日の最初と最後の分を受け付ける" do
     setting.assign_attributes(start_time: "00:00", end_time: "23:59")
     expect(setting).to be_valid
+  end
+
+  it "所有者を必須とする" do
+    setting = FactoryBot.build(:schedule_setting, user: nil)
+
+    expect(setting).not_to be_valid
+    expect(setting.errors[:user]).to be_present
   end
 
   it "両方の時刻を必須とする" do
