@@ -5,6 +5,10 @@ RSpec.describe "タスク管理" do
 
   def expect_duration_field_and_header
     page = Nokogiri::HTML(response.body)
+    name = page.at_css('input[name="task[name]"]')
+    expect(name["aria-describedby"]).to eq("task-name-guidance")
+    expect(page.at_css("#task-name-guidance")&.text)
+      .to eq("やることの名前には、本当の名前や学校名など、個人情報を入れないでください。")
     input = page.at_css('input[name="task[planned_duration]"]')
     expect(input.attributes.transform_values(&:value)).to include(
       "type" => "number", "min" => "1", "max" => "1440", "step" => "1", "inputmode" => "numeric"
