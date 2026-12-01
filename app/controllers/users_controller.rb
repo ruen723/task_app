@@ -1,6 +1,6 @@
 class UsersController < ApplicationController
   allow_unauthenticated_access only: %i[new create]
-  rate_limit to: 10, within: 3.minutes, only: :create
+  rate_limit to: 10, within: 3.minutes, only: :create, by: :rate_limit_client_ip
 
   def new
     @user = User.new
@@ -9,7 +9,10 @@ class UsersController < ApplicationController
   def create
     @user = User.new(user_params)
     session = User.transaction do
-      create_session_for(@user) if save_user
+      if save_user
+        @user.create_schedule_setting!(start_time: "07:00", end_time: "08:00")
+        create_session_for(@user)
+      end
     end
 
     if session
